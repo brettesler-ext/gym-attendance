@@ -23,10 +23,18 @@ FIELDS = ["timestamp_utc", "location_id", "location_name", "active_count"]
 
 
 def main() -> int:
-    cookie = os.environ.get("PB_COOKIE", "").strip()
+    cookie = os.environ.get("PB_COOKIE", "").strip().strip('"').strip("'").replace("\n", "").replace("\r", "")
     if not cookie:
         print("PB_COOKIE is not set", file=sys.stderr)
         return 2
+    if cookie.lower().startswith("cookie:"):
+        cookie = cookie[7:].strip()
+    # Accept just the value, without the "project_better_session=" prefix
+    if not cookie.startswith(("project_better_session=", "remember_web_")) and ";" not in cookie:
+        cookie = "project_better_session=" + cookie
+    names = [c.split("=", 1)[0].strip() for c in cookie.split(";")]
+    vals = [len(c.split("=", 1)[1]) if "=" in c else 0 for c in cookie.split(";")]
+    print(f"Sending cookies: {', '.join(f'{n} ({l} chars)' for n, l in zip(names, vals))}")
 
     req = urllib.request.Request(
         URL,
