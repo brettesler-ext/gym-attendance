@@ -1,9 +1,17 @@
 name: Collect gym attendance
 
+# GitHub's scheduler is best-effort (runs can be late or skipped), so instead of
+# relying on a 15-minute cron, each run starts hourly at an off-peak minute and
+# takes four readings itself, 15 minutes apart. A late/missed trigger therefore
+# costs at most a reading or two, and the portal session stays alive.
 on:
   schedule:
-    - cron: "*/15 * * * *"   # every 15 min (GitHub may start runs a few minutes late)
+    - cron: "7 * * * *"
   workflow_dispatch:
+    inputs:
+      readings:
+        description: "How many readings to take (15 min apart)"
+        default: "4"
 
 permissions:
   contents: write
@@ -16,35 +24,38 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v5
 
-      - name: Fetch live count
+      - name: Take readings every 15 minutes
         id: fetch
         env:
           PB_COOKIE: ${{ secrets.PB_COOKIE }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           ALERT_BELOW: ${{ vars.ALERT_BELOW }}
           ALERT_HOURS: ${{ vars.ALERT_HOURS }}
-        run: |
-          set +e
-          python3 collect.py
-          code=$?
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          # Network blips (code 1) are ignored; the next run will try again.
-          [ "$code" = "2" ] && exit 1
-          exit 0
-
-      - name: Commit new data
-        if: steps.fetch.outputs.code == '0'
+          READINGS: ${{ inputs.readings || '4' }}
         run: |
           git config user.name  "attendance-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/
-          git diff --cached --quiet && exit 0
-          git commit -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+          for i in $(seq 1 "$READINGS"); do
+            set +e
+            python3 collect.py
+            code=$?
+            set -e
+            echo "code=$code" >> "$GITHUB_OUTPUT"
+            if [ "$code" = "2" ]; then exit 1; fi   # session expired -> open issue below
+            if [ "$code" = "0" ]; then
+              git add data/
+              if ! git diff --cached --quiet; then
+                git commit -q -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
+                for t in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+              fi
+            fi
+            # code 1 = network blip: skip this reading, try again next slot
+            if [ "$i" -lt "$READINGS" ]; then sleep 900; fi
+          done
 
       - name: Open an issue when the cookie stops working
         if: failure() && steps.fetch.outputs.code == '2'
