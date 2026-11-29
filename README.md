@@ -3,7 +3,7 @@
 Logs the live head count from the ProjectBetter member portal (East Brunswick Village) every 15 minutes and shows when the gym is usually quiet.
 
 - `collect.py`: calls `GET /membership/live-active-members` using your "remember me" cookie and appends a row to `data/attendance.csv`
-- `.github/workflows/collect.yml`: runs the collector every 15 min and commits the data. If the cookie stops working, it opens an issue.
+- `.github/workflows/collect.yml`: takes one reading per run (~15 s) and commits it. It's triggered every 15 min from a Windows scheduled task (`tools/setup-windows-trigger.ps1`), with an hourly GitHub cron as a backup for when the PC is off. If the cookie stops working, it opens an issue.
 - `index.html`: mobile dashboard (GitHub Pages) showing the current count, today vs a typical day, the quietest times and an hour × weekday heatmap
 
 ## Setup
@@ -28,3 +28,9 @@ Push notifications via [ntfy](https://ntfy.sh) when the count drops below a thre
 4. Optional **variable** `ALERT_HOURS` = local hours to alert in (default `6-21`).
 
 It alerts once per dip and re-arms when the count climbs back to `ALERT_BELOW + 2`. Remove `ALERT_BELOW` to switch alerts off.
+
+## Windows 15-minute trigger
+
+1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new): repository access **Only select repositories → gym-attendance**, permission **Actions: Read and write**, expiry up to 1 year.
+2. In PowerShell: `powershell -ExecutionPolicy Bypass -File .\tools\setup-windows-trigger.ps1` and paste the token when asked. The token is stored DPAPI-encrypted in `%LOCALAPPDATA%\GymAttendance`.
+3. Log: `%LOCALAPPDATA%\GymAttendance\trigger.log`. To remove it: run the script again with `-Uninstall`.
