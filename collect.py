@@ -16,10 +16,64 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 URL = "https://member.projectbetter.com.au/membership/live-active-members"
 CSV_PATH = Path(__file__).parent / "data" / "attendance.csv"
 FIELDS = ["timestamp_utc", "location_id", "location_name", "active_count"]
+STATE_PATH = Path(__file__).parent / "data" / "alert_state.json"
+TZ = ZoneInfo("Australia/Melbourne")
+
+
+def maybe_alert(club: str, count: int) -> None:
+    """Push a notification via ntfy when the count drops below ALERT_BELOW.
+
+    Settings (repo secret/variables):
+      NTFY_TOPIC   secret   your private ntfy topic name
+      ALERT_BELOW  variable alert when count is below this (e.g. 8)
+      ALERT_HOURS  variable local hours to alert in, e.g. "6-21" (default 6-21)
+    Alerts once per dip; re-arms when the count climbs back to ALERT_BELOW + 2.
+    """
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+    try:
+        threshold = int(os.environ.get("ALERT_BELOW", "").strip())
+    except ValueError:
+        return
+    if not topic:
+        return
+    try:
+        start, end = (int(x) for x in (os.environ.get("ALERT_HOURS") or "6-21").split("-"))
+    except ValueError:
+        start, end = 6, 21
+
+    state = {}
+    if STATE_PATH.exists():
+        try:
+            state = json.loads(STATE_PATH.read_text())
+        except Exception:
+            state = {}
+    below = state.get("below", False)
+    now = datetime.now(TZ)
+
+    if count < threshold and not below:
+        if start <= now.hour < end:
+            msg = f"Only {count} people at {club} right now ({now:%-I:%M%p}). Good time to go!"
+            req = urllib.request.Request(
+                f"https://ntfy.sh/{topic}", data=msg.encode("utf-8"), method="POST",
+                headers={"Title": "Gym is quiet", "Tags": "muscle",
+                         "Click": "https://brettesler-ext.github.io/gym-attendance/"})
+            try:
+                urllib.request.urlopen(req, timeout=15).read()
+                print(f"Alert sent: {msg}")
+            except Exception as e:
+                print(f"Alert failed: {e}", file=sys.stderr)
+                return
+        below = True  # outside hours too, so we don't fire the moment the window opens
+    elif count >= threshold + 2:
+        below = False
+
+    if below != state.get("below"):
+        STATE_PATH.write_text(json.dumps({"below": below}) + "\n")
 
 
 def main() -> int:
@@ -83,6 +137,8 @@ def main() -> int:
                 "active_count": c.get("active_count"),
             })
             print(f"{ts}  {c.get('location_name')}: {c.get('active_count')}")
+    if clubs:
+        maybe_alert(clubs[0].get("location_name", "the gym"), int(clubs[0].get("active_count") or 0))
     return 0
 
 

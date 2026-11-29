@@ -24,6 +24,9 @@ jobs:
         id: fetch
         env:
           PB_COOKIE: ${{ secrets.PB_COOKIE }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ALERT_BELOW: ${{ vars.ALERT_BELOW }}
+          ALERT_HOURS: ${{ vars.ALERT_HOURS }}
         run: |
           set +e
           python3 collect.py
@@ -38,7 +41,7 @@ jobs:
         run: |
           git config user.name  "attendance-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/attendance.csv
+          git add data/
           git diff --cached --quiet && exit 0
           git commit -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
           for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done

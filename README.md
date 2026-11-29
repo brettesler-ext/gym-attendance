@@ -17,3 +17,14 @@ Logs the live head count from the ProjectBetter member portal (East Brunswick Vi
 If an issue titled "PB_COOKIE expired" appears, repeat steps 1–2 and close the issue. The session also ends if the collector stops for longer than the site's session lifetime (e.g. a long GitHub outage), or if the site logs everyone out.
 
 The data is published publicly in this repo: only timestamps and head counts, nothing personal. The cookie is stored only as an encrypted Actions secret.
+
+## Quiet-gym alerts (optional)
+
+Push notifications via [ntfy](https://ntfy.sh) when the count drops below a threshold.
+
+1. Install the **ntfy** app (iOS / Android) and subscribe to a private topic name, e.g. `gym-ebv-<random>`.
+2. Repo **secret** `NTFY_TOPIC` = that topic name.
+3. Repo **variable** `ALERT_BELOW` = the head count to alert below (e.g. `8`).
+4. Optional **variable** `ALERT_HOURS` = local hours to alert in (default `6-21`).
+
+It alerts once per dip and re-arms when the count climbs back to `ALERT_BELOW + 2`. Remove `ALERT_BELOW` to switch alerts off.
