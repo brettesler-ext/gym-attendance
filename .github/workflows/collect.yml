@@ -1,0 +1,54 @@
+name: Collect gym attendance
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # every 15 min (GitHub may start runs a few minutes late)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch live count
+        id: fetch
+        env:
+          PB_COOKIE: ${{ secrets.PB_COOKIE }}
+        run: |
+          set +e
+          python3 collect.py
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # Network blips (code 1) are ignored; the next run will try again.
+          [ "$code" = "2" ] && exit 1
+          exit 0
+
+      - name: Commit new data
+        if: steps.fetch.outputs.code == '0'
+        run: |
+          git config user.name  "attendance-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/attendance.csv
+          git diff --cached --quiet && exit 0
+          git commit -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+
+      - name: Open an issue when the cookie stops working
+        if: failure() && steps.fetch.outputs.code == '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="PB_COOKIE expired - log in again"
+          if ! gh issue list --state open --search "$title in:title" --json number -q '.[].number' | grep -q .; then
+            gh issue create --title "$title" --body "The portal returned 401 / not-logged-in. Log in at https://member.projectbetter.com.au with **Remember me** ticked, copy the \`remember_web_…\` cookie, update the \`PB_COOKIE\` repo secret, then close this issue."
+          fi
