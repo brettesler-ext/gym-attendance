@@ -50,5 +50,5 @@ jobs:
         run: |
           title="PB_COOKIE expired - log in again"
           if ! gh issue list --state open --search "$title in:title" --json number -q '.[].number' | grep -q .; then
-            gh issue create --title "$title" --body "The portal returned 401 / not-logged-in. Log in at https://member.projectbetter.com.au with **Remember me** ticked, copy the \`remember_web_…\` cookie, update the \`PB_COOKIE\` repo secret, then close this issue."
+            gh issue create --title "$title" --body "The portal returned 401 / not-logged-in. Log in at https://member.projectbetter.com.au in an Incognito window, copy the \`project_better_session\` cookie, set the \`PB_COOKIE\` repo secret to \`project_better_session=<value>\`, close the window without logging out, run the workflow, then close this issue."
           fi

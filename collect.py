@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Record the live attendance count from the ProjectBetter member portal.
 
-Reads the PB_COOKIE environment variable (your "remember me" cookie, e.g.
-"remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d=eyJpdiI6...") and appends
+Reads the PB_COOKIE environment variable (a logged-in session cookie, e.g.
+"project_better_session=eyJpdiI6...") and appends
 one row per club to data/attendance.csv.
 
 Exit codes: 0 = recorded, 2 = cookie missing/expired (log in again and update
@@ -42,8 +42,8 @@ def main() -> int:
             body = resp.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         if e.code in (401, 419):
-            print(f"HTTP {e.code}: cookie expired or invalid. Log in again with "
-                  "'Remember me' ticked and update the PB_COOKIE secret.", file=sys.stderr)
+            print(f"HTTP {e.code}: cookie expired or invalid. Log in again and "
+                  "update the PB_COOKIE secret.", file=sys.stderr)
             return 2
         print(f"HTTP {e.code} from portal", file=sys.stderr)
         return 1
