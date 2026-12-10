@@ -34,3 +34,13 @@ It alerts once per dip and re-arms when the count climbs back to `ALERT_BELOW + 
 1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new): repository access **Only select repositories → gym-attendance**, permission **Actions: Read and write**, expiry up to 1 year.
 2. In PowerShell: `powershell -ExecutionPolicy Bypass -File .\tools\setup-windows-trigger.ps1` and paste the token when asked. The token is stored DPAPI-encrypted in `%LOCALAPPDATA%\GymAttendance`.
 3. Log: `%LOCALAPPDATA%\GymAttendance\trigger.log`. To remove it: run the script again with `-Uninstall`.
+
+## Refreshing the login (when PB_COOKIE expires)
+
+The portal login uses invisible reCAPTCHA, so it can't be fully automated. Instead `tools/refresh_cookie.py` opens the login page in a real browser window on your PC. You log in (a saved password fills itself in), and the script saves the session to `PB_COOKIE`, starts a test run and closes the "PB_COOKIE expired" issue.
+
+1. Give the GitHub token **Secrets: Read and write** (plus Issues: Read and write if you want issues closed automatically).
+2. Put `setup-cookie-refresh.ps1` and `refresh_cookie.py` in the same folder and run `powershell -ExecutionPolicy Bypass -File .\setup-cookie-refresh.ps1`. This needs Python 3.
+3. Use the **Refresh gym login** desktop shortcut whenever you like. The "Gym login refresh check" task also opens the window automatically when the session has expired, at most once every 2 hours if you ignore it.
+
+The script uses its own browser profile in `%LOCALAPPDATA%\GymAttendance\browser-profile`, so your normal browser is untouched. Log: `refresh.log` in the same folder.
