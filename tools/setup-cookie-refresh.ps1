@@ -7,7 +7,7 @@
 # stores the GitHub token). Keep refresh_cookie.py in the same folder as this script.
 #
 # Installs:
-#   - Python packages: playwright, pynacl (for your Windows user only)
+#   - Python packages: websocket-client, pynacl (for your Windows user only)
 #   - %LOCALAPPDATA%\GymAttendance\refresh_cookie.py
 #   - Desktop shortcut "Refresh gym login"
 #   - Scheduled task "Gym login refresh check": every 15 min, if the repo has an open
@@ -43,9 +43,9 @@ $pythonw = Join-Path (Split-Path $python) 'pythonw.exe'
 if (-not (Test-Path $pythonw)) { $pythonw = $python }
 Write-Host "Using $python"
 
-# 2. Packages (uses your installed Chrome/Edge, so no browser download is needed)
-Write-Host "Installing playwright and pynacl..."
-& $python -m pip install --user --quiet --disable-pip-version-check --upgrade playwright pynacl
+# 2. Packages (opens your installed Chrome/Edge as a normal window - no automation library)
+Write-Host "Installing websocket-client and pynacl..."
+& $python -m pip install --user --quiet --disable-pip-version-check --upgrade websocket-client pynacl
 if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
 
 # 3. Script

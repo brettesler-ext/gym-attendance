@@ -10,7 +10,7 @@ issue.
   pythonw refresh_cookie.py --check   only if the repo has an open "PB_COOKIE expired"
                                       issue (run every 15 min by a scheduled task)
 
-Installed by setup-cookie-refresh.ps1. Uses the GitHub token stored (DPAPI-encrypted)
+Installed by setup-cookie-refresh.ps1. Needs: pip install websocket-client pynacl. Uses the GitHub token stored (DPAPI-encrypted)
 by setup-windows-trigger.ps1; it needs Actions + Secrets (and optionally Issues)
 read/write on brettesler-ext/gym-attendance.
 """
@@ -107,52 +107,102 @@ def snoozed() -> bool:
         return False
 
 
+def find_browser() -> str:
+    pf, pf86, la = (os.environ.get(k, "") for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"))
+    for path in (
+        rf"{pf}\Google\Chrome\Application\chrome.exe",
+        rf"{pf86}\Google\Chrome\Application\chrome.exe",
+        rf"{la}\Google\Chrome\Application\chrome.exe",
+        rf"{pf86}\Microsoft\Edge\Application\msedge.exe",
+        rf"{pf}\Microsoft\Edge\Application\msedge.exe",
+    ):
+        if path and Path(path).exists():
+            return path
+    raise RuntimeError("Couldn't find Chrome or Edge.")
+
+
+def logged_in(cookie_value: str) -> bool:
+    req = urllib.request.Request(LIVE_API, headers={
+        "Accept": "application/json", "X-Requested-With": "XMLHttpRequest",
+        "Cookie": f"{COOKIE_NAME}={cookie_value}", "User-Agent": "gym-attendance-refresh"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status == 200 and isinstance(json.loads(r.read()), list)
+    except Exception:
+        return False
+
+
 def capture_cookie() -> str | None:
-    """Open the portal in a visible browser and wait until the session works."""
-    from playwright.sync_api import sync_playwright
+    """Open the portal in an ordinary (non-automated) browser window, let you log in,
+    then read the session cookie through the browser's local debugging port.
 
-    with sync_playwright() as p:
-        kw = dict(user_data_dir=str(PROFILE), headless=False, no_viewport=True,
-                  args=["--window-size=560,820"])
-        ctx = None
-        for channel in ("chrome", "msedge", None):   # installed Chrome, else Edge, else bundled
-            try:
-                ctx = p.chromium.launch_persistent_context(channel=channel, **kw) if channel \
-                    else p.chromium.launch_persistent_context(**kw)
-                break
-            except Exception as e:
-                log(f"Browser '{channel or 'bundled'}' unavailable: {e.__class__.__name__}")
-        if ctx is None:
-            raise RuntimeError("No browser could be started (Chrome, Edge or Playwright Chromium).")
+    Nothing is injected into or controls the page - it's a normal browser - so the
+    portal's reCAPTCHA sees a normal login.
+    """
+    import socket
+    import websocket  # websocket-client
 
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto(PORTAL)
-        page.bring_to_front()
-        deadline = time.time() + LOGIN_TIMEOUT
-        try:
-            while time.time() < deadline:
-                if not ctx.pages:          # you closed the window
-                    return None
-                cookie = next((c for c in ctx.cookies(PORTAL) if c["name"] == COOKIE_NAME), None)
-                if cookie:
-                    # A guest session has this cookie too, so prove it's logged in.
-                    r = ctx.request.get(LIVE_API, fail_on_status_code=False, headers={
-                        "Accept": "application/json", "X-Requested-With": "XMLHttpRequest"})
-                    if r.status == 200:
-                        try:
-                            if isinstance(r.json(), list):
-                                # re-read: the value is re-issued on every response
-                                cookie = next(c for c in ctx.cookies(PORTAL) if c["name"] == COOKIE_NAME)
-                                return cookie["value"]
-                        except Exception:
-                            pass
-                time.sleep(2)
-            return None
-        finally:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    PROFILE.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen([
+        find_browser(), f"--user-data-dir={PROFILE}", f"--remote-debugging-port={port}",
+        "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check",
+        "--new-window", "--window-size=560,820", PORTAL])
+
+    ws = None
+    deadline = time.time() + LOGIN_TIMEOUT
+    msg_id = 0
+
+    def cdp(method, **params):
+        nonlocal msg_id
+        msg_id += 1
+        ws.send(json.dumps({"id": msg_id, "method": method, "params": params}))
+        while True:
+            m = json.loads(ws.recv())
+            if m.get("id") == msg_id:
+                return m.get("result", {})
+
+    try:
+        # connect to the browser's debugging endpoint
+        while time.time() < deadline and ws is None:
+            if proc.poll() is not None:
+                return None
             try:
-                ctx.close()   # closes the window WITHOUT logging out, so the session stays valid
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=2) as r:
+                    ws = websocket.create_connection(json.loads(r.read())["webSocketDebuggerUrl"],
+                                                     timeout=10, suppress_origin=True)
             except Exception:
-                pass
+                time.sleep(1)
+        last_checked = None
+        while time.time() < deadline:
+            if proc.poll() is not None:           # you closed the window
+                return None
+            try:
+                cookies = cdp("Storage.getCookies").get("cookies", [])
+            except Exception:
+                return None                        # browser went away
+            value = next((c["value"] for c in cookies if c["name"] == COOKIE_NAME
+                          and "projectbetter.com.au" in c.get("domain", "")), None)
+            # A guest session has this cookie too, so only accept it once it actually works.
+            if value and value != last_checked:
+                if logged_in(value):
+                    return value
+                last_checked = value
+            time.sleep(2)
+        return None
+    finally:
+        try:
+            if ws:
+                cdp("Browser.close")   # closes the window WITHOUT logging out
+                ws.close()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
 
 
 def set_secret(token: str, cookie_value: str) -> None:
