@@ -36,6 +36,7 @@ jobs:
           ALERT_BELOW: ${{ vars.ALERT_BELOW }}
           ALERT_HOURS: ${{ vars.ALERT_HOURS }}
           READINGS: ${{ inputs.readings || '1' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name  "attendance-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -45,7 +46,17 @@ jobs:
             code=$?
             set -e
             echo "code=$code" >> "$GITHUB_OUTPUT"
-            if [ "$code" = "2" ]; then exit 1; fi   # session expired -> open issue below
+            if [ "$code" = "2" ]; then
+              # Session expired. Fail (and email) only for the first run of an outage;
+              # while the "PB_COOKIE expired" issue is open, skip quietly.
+              open=$(gh issue list --state open --search "PB_COOKIE expired in:title" --json number -q 'length' 2>/dev/null || echo 0)
+              if [ "${open:-0}" -gt 0 ]; then
+                echo "::warning::PB_COOKIE expired (issue already open) - skipping this reading"
+                echo "code=skipped" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              exit 1   # first failure -> the next step opens the issue
+            fi
             if [ "$code" = "0" ]; then
               git add data/
               if ! git diff --cached --quiet; then
